@@ -1,0 +1,61 @@
+run: {name: "Qwen Base Experiments"}
+
+model:
+  name: "Qwen/Qwen3-1.7B-Base"
+  trust_remote_code: true
+  pooling_position: "before_last_token"
+
+  task_instruction: |
+    Represent the given text for identifying which language
+    model generated it. Focus on writing style, lexical choices,
+    syntax, punctuation, and discourse patterns.
+    Preserve author-specific stylistic information.
+
+  lora:
+    enabled: true
+    rank: 64
+    alpha: 256
+
+optimizer:
+  muon:
+    learning_rate: 0.001
+    weight_decay: 0.1
+
+
+  adamw:
+    learning_rate: 0.001
+    weight_decay: 0.1
+
+
+dataloader:
+  batch_size: 4
+
+data:
+  external:
+    enabled: false
+
+precision:
+  gradient_checkpointing: true
+
+
+
+training:
+  checkpoint_path: "${checkpoint.last_path}"
+  gradient_accumulation_steps: 8
+
+checkpoint:
+  save_dir: "${output.directory}/checkpoints/${run.name}"
+  last_path: "${checkpoint.save_dir}/last.pt"
+  best_path: "${checkpoint.save_dir}/best.pt"
+  classifier_path: "${checkpoint.save_dir}/classifier.joblib"
+
+logging:
+  enabled: true
+  save_path: "${output.directory}/logs/${run.name}"
+
+output:
+  directory: "outputs"
+
+  results:
+    save: true
+    save_path: "${output.directory}/results/${run.name}"

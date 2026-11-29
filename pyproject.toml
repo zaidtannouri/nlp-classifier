@@ -1,0 +1,41 @@
+[project]
+name = "nlp-classifier"
+version = "0.1.0"
+description = "A configurable NLP classification framework"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "joblib>=1.6.0",
+    "kagglehub>=1.0.3",
+    "numpy>=2.5.5",
+    "omegaconf>=2.4.0",
+    "pandas>=3.1.1",
+    "peft>=0.22.0",
+    "python-dotenv>=1.2.4",
+    "scikit-learn>=1.9.1",
+    "torch>=2.15.0",
+    "tqdm>=4.70.1",
+    "transformers>=5.24.1",
+]
+
+[project.scripts]
+nlp-classifier = "nlp_classifier:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }

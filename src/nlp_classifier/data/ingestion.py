@@ -2,122 +2,93 @@ from pathlib import Path
 
 import kagglehub
 import pandas as pd
-
-import os
-
-
-def read_dataframe(file_path):
-    suffix = file_path.suffix.lower()
-
-    if suffix == ".csv":
-        return pd.read_csv(file_path)
-
-    elif suffix == ".parquet":
-        return pd.read_parquet(file_path)
-
-    raise ValueError(f"Unsupported file format: {suffix}")
+from huggingface_hub import snapshot_download
 
 
-def acquire_external_data(
-    dataset_paths,
-    file_format,
-    label_columns,
-    text="text",
-    label="label",
-    verbose=True,
-):
-    external_dfs = []
+READERS = {
+    ".csv": pd.read_csv,
+    ".parquet": pd.read_parquet,
+}
 
-    for dataset_path in dataset_paths:
-        try:
-            data_dir = Path(kagglehub.dataset_download(dataset_path))
-        except Exception as e:
-            if verbose:
-                print(f"Download failed: {dataset_path} | {e}")
-            continue
 
-        data_files = (
-            file for file in data_dir.rglob("*")
-            if file.is_file() and file.suffix.lower() in file_format
-        )
+def download_dataset(source, use_file=False):
+    if source.provider == "local":
+        dataset_path = Path(source.path)
 
-        for data_file in data_files:
-            try:
-                df = read_dataframe(data_file)
-            except Exception as e:
-                if verbose:
-                    print(f"Could not read {data_file.name}: {e}")
-                continue
+    elif source.provider == "kaggle":
+        downloaders = {
+            "dataset": kagglehub.dataset_download,
+            "competition": kagglehub.competition_download,
+        }
 
-            source_label = next(
-                (col for col in label_columns if col in df.columns),
-                None,
+        downloader = downloaders.get(source.resource)
+        if downloader is None:
+            raise ValueError(f"Unsupported Kaggle resource: {source.resource}")
+
+        dataset_path = Path(downloader(source.id))
+
+    elif source.provider == "huggingface":
+        dataset_path = Path(snapshot_download(source.id, repo_type="dataset"))
+
+    else:
+        raise ValueError(f"Unsupported provider: {source.provider}")
+
+    return dataset_path / source.file if use_file else dataset_path
+
+
+def find_data_files(dataset_path, formats):
+    formats = {f".{fmt.lower().lstrip('.')}" for fmt in formats}
+
+    return [
+        path for path in Path(dataset_path).rglob("*")
+        if path.is_file() and path.suffix.lower() in formats
+    ]
+
+
+def load_data(file_path):
+    reader = READERS.get(file_path.suffix.lower())
+
+    if reader is None:
+        raise ValueError(f"Unsupported file format: {file_path.suffix}")
+
+    return reader(file_path)
+
+
+def match_columns(data_frame, input_columns, label_columns):
+    columns = set(data_frame.columns)
+
+    return (
+        next((col for col in input_columns if col in columns), None),
+        next((col for col in label_columns if col in columns), None),
+    )
+
+
+def load_additional_data(sources, formats, input_columns, label_columns):
+    dataframes = []
+
+    for source in sources:
+        dataset_path = download_dataset(source)
+
+        for file_path in find_data_files(dataset_path, formats):
+            data_frame = load_data(file_path)
+            input_column, label_column = match_columns(
+                data_frame, input_columns, label_columns
             )
 
-            if text not in df.columns or source_label is None:
-                if verbose:
-                    print(f"Skipping {data_file.name}: missing required columns.")
+            if input_column is None or label_column is None:
                 continue
 
-            df = df.rename(columns={source_label: label})
-            df = df[[text, label]].copy()
+            dataframes.append(
+                data_frame[[input_column, label_column]]
+                .rename(columns={input_column: "text", label_column: "label"})
+                .dropna(subset=["text", "label"])
+            )
 
-            df["data_source"] = dataset_path
+    if not dataframes:
+        return pd.DataFrame(columns=["text", "label"])
 
-            df = df.dropna(subset=[text, label])
-            df[text] = df[text].astype(str).str.strip()
-            df[label] = df[label].astype(str).str.strip()
-
-            df = df[
-                (df[text] != "") &
-                (df[label] != "")
-            ]
-
-            if df.empty:
-                continue
-
-            external_dfs.append(df)
-
-            if verbose:
-                print(
-                    f"Loaded {len(df):,} rows: "
-                    f"{dataset_path} / {data_file.name}"
-                )
-
-    if not external_dfs:
-        raise ValueError("No usable external datasets were found.")
-
-    external_df = pd.concat(external_dfs, ignore_index=True)
-
-    before = len(external_df)
-    external_df = external_df.drop_duplicates(
-        subset=text
-    ).reset_index(drop=True)
-
-    if verbose:
-        print("\nEXTERNAL DATA SUMMARY")
-        print("-" * 50)
-        print(f"Rows: {len(external_df):,}")
-        print(f"Duplicates removed: {before - len(external_df):,}")
-
-        print("\nLabel distribution:")
-        print(external_df[label].value_counts())
-
-        print("\nRows per source:")
-        print(external_df["data_source"].value_counts())
-
-    return external_df
-
-
-def acquire_kaggle_data(dataset, train_file):
-    try:
-        data_dir = Path(kagglehub.dataset_download(dataset))
-    except ValueError:
-        kaggle_token = os.getenv("KAGGLE_API_TOKEN")
-        if not kaggle_token:
-            raise ValueError(f"Kaggle API token not provided: {dataset}")
-
-        data_dir = Path(kagglehub.competition_download(dataset))
-
-
-    return read_dataframe(data_dir / train_file)
+    return (
+        pd.concat(dataframes, ignore_index=True)
+        .drop_duplicates(subset=["text"])
+        .reset_index(drop=True)
+    )

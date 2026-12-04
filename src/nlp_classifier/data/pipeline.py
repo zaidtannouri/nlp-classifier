@@ -1,62 +1,69 @@
-from .ingestion import read_dataframe, acquire_kaggle_data, acquire_external_data
+import pandas as pd
+
+from .ingestion import download_dataset, load_data, load_additional_data, match_columns
 from .splitting import split_dataframe
 from .loader import make_loader
 
-import pandas as pd
-
 
 def prepare_data(config):
-    # Load dataframe
-    if config.data.source == "local":
-        main_df = read_dataframe(file_path=config.data.local.train_path)
-    elif config.data.source == "kaggle":
-        main_df = acquire_kaggle_data(
-            dataset=config.data.kaggle.dataset,
-            train_file=config.data.kaggle.train_file,
-        )
-    else:
-        raise ValueError("Unknown source type: {}".format(config.data.source))
+    input_columns = config.data.columns.input_column
+    label_columns = config.data.columns.label_column
+    group = config.data.columns.group
 
-    main_df.rename(columns={config.data.columns.source_label: config.data.columns.label}, inplace=True)
+    main_df = load_data(download_dataset(config.data.main, use_file=True))
+
+    input_column, label_column = match_columns(
+        main_df, input_columns, label_columns
+    )
+
+    if input_column is None or label_column is None:
+        raise ValueError("Main dataset is missing required input or label columns.")
+
+    main_df = (
+        main_df
+        .rename(columns={input_column: "text", label_column: "label"})
+        .dropna(subset=["text", "label"])
+    )
 
     train_df, val_df = split_dataframe(
         df=main_df,
         strategy=config.data.split.strategy,
         test_size=config.data.split.validation_size,
-        random_state=config.run.seed,
-        group=config.data.columns.group,
+        random_state=config.experiment.seed,
+        group=group,
     )
 
-    columns = [config.data.columns.text, config.data.columns.label]
-
-    train_df, val_df = (df.loc[:, columns].reset_index(drop=True) for df in (train_df, val_df))
+    columns = ["text", "label"]
+    train_df, val_df = (
+        df.loc[:, columns].reset_index(drop=True)
+        for df in (train_df, val_df)
+    )
 
     if config.data.external.enabled:
-        external_df = acquire_external_data(
-            dataset_paths=config.data.external.sources,
-            file_format=config.data.external.file_format,
-            label_columns=config.data.external.label_columns,
-            text=config.data.columns.text,
-            label=config.data.columns.label,
-            verbose=config.data.external.verbose,
+        external_df = load_additional_data(
+            config.data.external.sources,
+            config.data.supported_formats,
+            input_columns,
+            label_columns,
         )
-
-        if config.data.external.num_samples is not None:
-            external_df = external_df.sample(config.data.external.num_samples)
 
         external_df = external_df.loc[:, columns].reset_index(drop=True)
 
-        if config.data.external.include_in_training:
-            train_df = pd.concat([train_df, external_df], axis=0, ignore_index=True)
+        num_samples = config.data.external.num_samples
+        if num_samples is not None:
+            external_df = external_df.sample(
+                n=num_samples,
+                random_state=config.experiment.seed,
+            )
 
+        if config.data.external.include_in_training:
+            train_df = pd.concat(
+                [train_df, external_df],
+                ignore_index=True,
+            )
 
     return make_loader(
         train_df=train_df,
         val_df=val_df,
         config=config,
     )
-
-
-
-
-

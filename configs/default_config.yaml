@@ -1,0 +1,355 @@
+# ============================================================
+# EXPERIMENT
+# ============================================================
+experiment:
+  name: "Supra2.5-Pro-Base"
+  seed: 42
+
+
+# ============================================================
+# DATA
+# ============================================================
+data:
+
+  # ----------------------------------------------------------
+  # Main dataset
+  # ----------------------------------------------------------
+  main:
+    provider: kaggle       # kaggle | local
+    resource: competition  # competition | dataset
+    id: "name-that-llm"
+    file: "train.csv"
+
+#    path: "data/raw/train.csv"
+
+  # ----------------------------------------------------------
+  # External datasets
+  # ----------------------------------------------------------
+  external:
+    enabled: true
+    include_in_training: true
+
+    sources:
+      - provider: kaggle
+        resource: dataset
+        id: "willrice/name-that-llm-openrouter-harvest"
+
+      - provider: kaggle
+        resource: dataset
+        id: "seyitkaangunes/ntl-extra-api-passages"
+
+      - provider: kaggle
+        resource: dataset
+        id: "abdullah1afify/ntl-generations"
+
+      - provider: kaggle
+        resource: dataset
+        id: "dophuchung/ntl-proxy-generations"
+
+      - provider: kaggle
+        resource: dataset
+        id: "dhruvtibarewal/nlm-matched-clean"
+
+      - provider: kaggle
+        resource: dataset
+        id: "lucasboesen/ntl-free-proxy-generations"
+
+      - provider: kaggle
+        resource: dataset
+        id: "prvsiyan/prvsiyans-extended-name-that-llm-dataset"
+
+      - provider: kaggle
+        resource: dataset
+        id: "crtproduction/name-that-llm-open-pool"
+
+      - provider: kaggle
+        resource: dataset
+        id: "olegzholobov/name-that-llm-response-corpus"
+
+    num_samples: null
+
+  # ----------------------------------------------------------
+  # Supported files formats
+  # ----------------------------------------------------------
+  supported_formats:
+    - csv
+    - parquet
+
+  # ----------------------------------------------------------
+  # Column mappings
+  # ----------------------------------------------------------
+  columns:
+    input_column:
+      - "text"
+    label_column:
+      - "model"
+      - "label"
+    group: "prompt_id"
+
+  # ----------------------------------------------------------
+  # Dataset splitting
+  # ----------------------------------------------------------
+  split:
+    strategy: stratified_group
+    validation_size: 0.2
+
+  # ----------------------------------------------------------
+  # Text preprocessing
+  # ----------------------------------------------------------
+  preprocessing:
+    max_length: 512
+    mask_ratio: 0.01
+
+  # ----------------------------------------------------------
+  # DataLoader
+  # ----------------------------------------------------------
+  loader:
+    batch_size: 32
+    num_workers: 2
+    prefetch_factor: 2
+    pin_memory: true
+    persistent_workers: true
+    drop_last: false
+
+
+# ============================================================
+# MODEL
+# ============================================================
+model:
+  name: "SupraLabs/Supra2.5-Pro-Base"
+  projection_dim: 2048
+  trust_remote_code: true
+  pooling: last_token
+  dropout: 0.00
+
+  instruction: |
+    Represent the given text for identifying which language
+    model generated it. Focus on writing style, lexical choices,
+    syntax, punctuation, and discourse patterns.
+    Preserve author-specific stylistic information.
+
+  lora:
+    enabled: false
+    rank: 16
+    alpha: 128
+    dropout: 0.1
+    target_modules: "all-linear"
+
+
+# ============================================================
+# OBJECTIVE
+# ============================================================
+objective:
+  task: single_label  # single_label | multi_label
+  name: arcface
+
+  margin: 0.5
+  scale: 25
+
+
+# ============================================================
+# OPTIMIZATION
+# ============================================================
+optimization:
+  log_parameter_counts: false
+  gradient_accumulation_steps: 1
+
+  optimizer:
+    name: hybrid
+
+    muon:
+      learning_rate: 0.001
+      momentum: 0.95
+      weight_decay: 0.01
+
+    adamw:
+      learning_rate: 0.001
+      weight_decay: 0.01
+      betas: [0.9, 0.999]
+      eps: 1.0e-8
+      fused: null
+
+  scheduler:
+    name: cosine
+    warmup_ratio: 0.01
+
+
+# ============================================================
+# TRAINING
+# ============================================================
+training:
+  epochs: 20
+  patience: 5
+
+  resume:
+    enabled: false
+    checkpoint: null
+
+  gradient_clipping:
+    enabled: true
+    max_norm: 10.0
+
+
+# ============================================================
+# EVALUATION
+# ============================================================
+evaluation:
+
+  # ----------------------------------------------------------
+  # Classifier fitted every epoch during training
+  # ----------------------------------------------------------
+  classifier:
+    name: RidgeClassifier
+    normalize_embeddings: true
+
+    args:
+      alpha: 1.0
+
+  metrics:
+    - balanced_accuracy
+    - macro_f1
+
+  # ----------------------------------------------------------
+  # Classifier search (search_classifiers.py) - CPU only
+  # ----------------------------------------------------------
+  search:
+
+    # Which saved checkpoints to run the whole search on.
+    # Each one needs results/<experiment>/<checkpoint>/ (see Trainer.save_results).
+    checkpoints:
+      - best
+      - best_loss
+
+    # Feature modes tried for every checkpoint:
+    #   embeddings       -> L2-normalized embeddings (what you did before)
+    #   anchors_sim      -> cosine similarity to the ArcFace class embeddings
+    #                       (num_classes features)
+    #   concat           -> [embeddings, cosine similarity to class embeddings]
+    #   anchor_baseline  -> no training: argmax cosine similarity to the
+    #                       class embeddings (what the ArcFace head does at inference)
+    feature_modes:
+      - embeddings
+      - anchors_sim
+      - concat
+      - anchor_baseline
+
+    # Restrict / skip classifiers (null include = all registered classifiers)
+    include: null
+    exclude:
+      - RadiusNeighborsClassifier
+      - VotingClassifier
+      - StackingClassifier
+
+    # Time limits in minutes (0 = no limit)
+    timeout_minutes: 5
+    timeouts_minutes:
+      SVC: 15
+      NuSVC: 15
+      HistGradientBoostingClassifier: 15
+      GradientBoostingClassifier: 20
+      MLPClassifier: 10
+      XGBClassifier: 15
+      CatBoostClassifier: 15
+
+    # Kernel SVC / NuSVC are skipped above this many training samples
+    # (set 0 to never skip)
+    max_quadratic_samples: 50000
+
+    # Per-classifier constructor arguments (override factory defaults)
+    classifier_args:
+      RidgeClassifier:
+        alpha: 1.0
+
+      LogisticRegression:
+        C: 10.0
+        max_iter: 2000
+
+      SGDClassifier:
+        loss: modified_huber
+        alpha: 0.0001
+        max_iter: 2000
+
+      LinearSVC:
+        C: 1.0
+        max_iter: 5000
+
+      SVC:
+        kernel: rbf
+        C: 10.0
+
+      KNeighborsClassifier:
+        n_neighbors: 15
+        weights: distance
+        n_jobs: -1
+
+      RandomForestClassifier:
+        n_estimators: 300
+        n_jobs: -1
+
+      ExtraTreesClassifier:
+        n_estimators: 300
+        n_jobs: -1
+
+      HistGradientBoostingClassifier:
+        max_iter: 200
+        learning_rate: 0.1
+
+      MLPClassifier:
+        hidden_layer_sizes: [512]
+        early_stopping: true
+        max_iter: 200
+
+      XGBClassifier:
+        n_estimators: 300
+        max_depth: 6
+        learning_rate: 0.05
+
+      CatBoostClassifier:
+        iterations: 500
+        depth: 6
+        learning_rate: 0.05
+
+
+# ============================================================
+# RUNTIME
+# ============================================================
+runtime:
+
+  precision:
+    base_model_dtype: bfloat16
+    mixed_precision: bfloat16
+
+  gradient_checkpointing: true
+  attention: sdpa
+
+  compile:
+    enabled: false
+    backend: inductor
+    mode: default
+
+
+# ============================================================
+# ARTIFACTS
+# ============================================================
+artifacts:
+  directory: "outputs"
+
+  checkpoint:
+    monitor: balanced_accuracy_score
+    mode: max
+
+  logging:
+    enabled: true
+
+  results:
+    enabled: true
+
+    # Checkpoints whose embeddings / labels / class embeddings / predictions
+    # are exported after training.
+    # Layout: outputs/results/<experiment>/<checkpoint>/{embeddings,labels,predictions}
+    checkpoints:
+      - best
+      - best_loss
+
+    projection:
+      dimensions: 2

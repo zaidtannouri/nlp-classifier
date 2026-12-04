@@ -26,9 +26,9 @@ class HybridOptimizer:
         self.muon = (
             torch.optim.Muon(
                 muon_params,
-                lr=config.optimizer.muon.learning_rate,
-                momentum=config.optimizer.muon.momentum,
-                weight_decay=config.optimizer.muon.weight_decay,
+                lr=config.optimization.optimizer.muon.learning_rate,
+                momentum=config.optimization.optimizer.muon.momentum,
+                weight_decay=config.optimization.optimizer.muon.weight_decay,
             )
             if muon_params else None
         )
@@ -36,16 +36,16 @@ class HybridOptimizer:
         self.adamw = (
             torch.optim.AdamW(
                 adamw_params,
-                lr=config.optimizer.adamw.learning_rate,
-                weight_decay=config.optimizer.adamw.weight_decay,
-                betas=config.optimizer.adamw.betas,
-                eps=config.optimizer.adamw.eps,
-                fused=config.optimizer.adamw.fused,
+                lr=config.optimization.optimizer.adamw.learning_rate,
+                weight_decay=config.optimization.optimizer.adamw.weight_decay,
+                betas=config.optimization.optimizer.adamw.betas,
+                eps=config.optimization.optimizer.adamw.eps,
+                fused=config.optimization.optimizer.adamw.fused,
             )
             if adamw_params else None
         )
 
-        if config.optimizer.verbose:
+        if config.optimization.log_parameter_counts:
             self._log_optimizer_parameters(muon_params, adamw_params)
 
 

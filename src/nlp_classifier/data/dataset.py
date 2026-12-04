@@ -5,13 +5,24 @@ import random as rd
 
 
 class TextClassificationDataset(Dataset):
-    def __init__(self, df, tokenizer, label2id, config, is_training=False):
+    def __init__(
+            self,
+            df,
+            tokenizer,
+            label2id,
+            max_length,
+            mask_ratio,
+            task_instruction,
+            is_training=False
+    ):
         super().__init__()
 
         self.df = df.reset_index(drop=True)
         self.tokenizer = tokenizer
         self.label2id = label2id
-        self.config = config
+        self.mask_ratio = mask_ratio
+        self.task_instruction = task_instruction
+        self.max_length = max_length
         self.is_training = is_training
 
         self.end_token_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else tokenizer.cls_token_id
@@ -25,26 +36,23 @@ class TextClassificationDataset(Dataset):
 
     def __getitem__(self, index):
         sample = self.df.iloc[index]
-        text = str(sample[self.config.data.columns.text])
+        text = str(sample["text"])
 
-        text = self._mask_words(text) + "\n"
+        text = f"'{self._mask_words(text)}'\n"
 
-        instruction = ""
-
-        if self.config.model.task_instruction:
-            instruction = (
-                f"Instruct: {self.config.model.task_instruction}\n"
-                f"Query: "
-            )
+        instruction = (
+            f"Instruct: {self.task_instruction}\n"
+            f"Query: "
+        )
 
         response = "Response: "
 
         instruction_ids = self.tokenizer(instruction, add_special_tokens=False)["input_ids"]
         response_ids = self.tokenizer(response, add_special_tokens=False)["input_ids"]
-        text_ids = self.tokenizer(text, add_special_tokens=False)["input_ids"]
+        text_ids = self.tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"]
 
         max_content_length = (
-            self.config.data.preprocessing.max_length
+            self.max_length
             - len(instruction_ids)
             - len(response_ids)
             - 1
@@ -75,7 +83,7 @@ class TextClassificationDataset(Dataset):
             "input_ids": input_ids,
             "attention_mask": attention_mask,
             "labels": torch.tensor(
-                self.label2id[sample[self.config.data.columns.label]],
+                self.label2id[sample["label"]],
                 dtype=torch.long,
             ),
         }
@@ -87,7 +95,7 @@ class TextClassificationDataset(Dataset):
 
         words = text.split()
         for i in range(len(words)):
-            if rd.random() < self.config.data.preprocessing.mask_ratio:
+            if rd.random() < self.mask_ratio:
                 words[i] = "[MASK]"
 
         return " ".join(words)

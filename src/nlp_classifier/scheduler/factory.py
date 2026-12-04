@@ -19,8 +19,8 @@ SCHEDULERS = {
 
 def build_scheduler(
     optimizer,
-    num_training_steps,
-    num_warmup_steps,
+    training_steps,
+    warmup_steps,
     name="linear",
 ):
     if name not in SCHEDULERS:
@@ -33,8 +33,8 @@ def build_scheduler(
         get_scheduler(
             name=SCHEDULERS[name],
             optimizer=opt,
-            num_warmup_steps=num_warmup_steps,
-            num_training_steps=num_training_steps,
+            num_warmup_steps=warmup_steps,
+            num_training_steps=training_steps,
         )
         for opt in (optimizer.muon, optimizer.adamw)
         if opt is not None
@@ -47,7 +47,7 @@ def build_scheduler(
 
 
 def get_num_steps(len_loader, config):
-    accumulation_steps = config.training.gradient_accumulation_steps
+    accumulation_steps = config.optimization.gradient_accumulation_steps
 
     num_training_steps = (
         math.ceil(len_loader / accumulation_steps)
@@ -55,7 +55,7 @@ def get_num_steps(len_loader, config):
     )
 
     num_warmup_steps = int(
-        config.scheduler.warmup_ratio * num_training_steps
+        config.optimization.scheduler.warmup_ratio * num_training_steps
     )
 
     return num_training_steps, num_warmup_steps

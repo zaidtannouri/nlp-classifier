@@ -11,6 +11,8 @@ class ArcFaceLoss(nn.Module):
         num_classes,
         margin=0.5,
         scale=64,
+        task_type="single_label",
+        weight_dtype="float32",
     ):
         super().__init__()
 
@@ -28,6 +30,20 @@ class ArcFaceLoss(nn.Module):
 
         self.threshold = math.cos(math.pi - margin)
         self.mm = math.sin(math.pi - margin) * margin
+
+        losses = {
+            "single_label": nn.CrossEntropyLoss(),
+            "multi_label": nn.BCEWithLogitsLoss(),
+        }
+
+        self.loss_fn = losses.get(task_type)
+
+        if self.loss_fn is None:
+            raise ValueError(f"Unsupported task type: {task_type}")
+
+        self.to(dtype=getattr(torch, weight_dtype))
+
+
 
     def forward(self, embeddings, labels):
 
@@ -57,6 +73,6 @@ class ArcFaceLoss(nn.Module):
 
         logits = logits * self.scale
 
-        arcface_loss = F.cross_entropy(logits, labels)
+        arcface_loss = self.loss_fn(logits, labels)
 
         return arcface_loss

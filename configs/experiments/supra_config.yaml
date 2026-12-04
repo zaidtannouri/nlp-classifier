@@ -1,0 +1,17 @@
+experiment:
+  name: ${model.name}
+
+model:
+  name: "SupraLabs/Supra2.5-Pro-Base"
+  projection_dim: 2048
+
+  lora:
+    enabled: false
+    rank: 16
+    alpha: 128
+    dropout: 0.1
+    target_modules: "all-linear"
+
+data:
+  external:
+    enabled: false
